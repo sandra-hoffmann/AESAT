@@ -8,7 +8,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
-from loader import Run, generations_done, models_label
+from loader import Run, generations_done, models_label, run_method
 
 # terms of the expression language, in the order of language.txt
 TERMS = ["scc", "indeg", "outdeg", "inpath", "outpath", "pm", "extdegrat", "cb", "ceig",
@@ -147,7 +147,9 @@ def enrich(run: Run) -> pd.DataFrame:
     # a duplicate detected by the loop counts as a repeat even without a formula
     # (rows of the running generation, taken from progress.jsonl)
     c["repeat_of"] = c["repeat_of"].fillna(c["duplicate_of"])
-    c["is_repeat"] = c["repeat_of"].notna()
+    # a result taken from the seed's known formulas was not measured in this run
+    known = c["known_from"].notna() if "known_from" in c else False
+    c["is_repeat"] = c["repeat_of"].notna() | known
 
     # a duplicate logged in progress.jsonl carries no score; it is the original's
     orig_score = dict(zip(c["id"], c["score"]))
@@ -229,10 +231,20 @@ def best_curve(cands: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def translation_by_generation(cands: pd.DataFrame) -> pd.DataFrame:
-    """Count of variants per generation and translation outcome. Crossovers are
-    left out: their formulas are not translated from an idea."""
+def translated(cands: pd.DataFrame) -> pd.DataFrame:
+    """The candidates translated from an idea: in runs with base formulas only
+    the base (neighbours come from the variation prompt), in older runs every
+    variant. Rows of a running generation are left out."""
     v = cands[(cands["origin"] == "variant") & ~cands["pending"].fillna(False).astype(bool)]
+    if "kind" in v and v["kind"].notna().any():
+        v = v[v["kind"].isna() | (v["kind"] == "base")]
+    return v
+
+
+def translation_by_generation(cands: pd.DataFrame) -> pd.DataFrame:
+    """Count of translations per generation and outcome. Crossovers and
+    neighbours are left out: their formulas are not translated from an idea."""
+    v = translated(cands)
     if v.empty:
         return pd.DataFrame(columns=["generation", "translation", "count"])
     return v.groupby(["generation", "translation"]).size().reset_index(name="count")
@@ -360,22 +372,27 @@ def run_summary(run: Run, cands: pd.DataFrame | None = None) -> dict:
     cfg = run.config
     m = c[c["measured"] & (c["origin"] != "default")] if not c.empty else c
     best = c.loc[c["score"].idxmax()] if not c.empty and c["score"].notna().any() else None
-    variants = (c[(c["origin"] == "variant") & ~c["pending"].fillna(False).astype(bool)]
-                if not c.empty else c)
+    variants = translated(c) if not c.empty else c
     failed = variants[variants["formula"].isna()] if not variants.empty else variants
     duration = run_duration(run)
+    method = run_method(cfg)
+    # a GP run stops at a deadline, so it has no planned number of generations
+    gens = (str(generations_done(run)) if method == "GP"
+            else f"{generations_done(run)}/{cfg.get('generations', '?')}")
     return {
         "run": run.name,
+        "method": method,
         "status": run.status,
-        "generations": f"{generations_done(run)}/{cfg.get('generations', '?')}",
+        "generations": gens,
         "best score": None if best is None else round(float(best["score"]), 4),
         "best id": None if best is None else int(best["id"]),
         "measured": int((m["measured"] & ~m["is_repeat"]).sum()) if not m.empty else 0,
         "repeats": int(m["is_repeat"].sum()) if not m.empty else 0,
         "translation failed": f"{len(failed)}/{len(variants)}" if len(variants) else "-",
         "duration h": None if duration is None else round(duration / 3600, 2),
+        "seed": (run.seed or {}).get("name") or ("default" if run.config else None),
         "started": cfg.get("started"),
-        "models": models_label(cfg) if cfg else None,
+        "models": models_label(cfg) if cfg and method == "LLM" else None,
         "task": cfg.get("task"),
         "benchmark": str(cfg.get("benchmark", "")).rstrip("/").split("/")[-1],
         "best formula": None if best is None else best["formula"],

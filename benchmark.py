@@ -136,6 +136,21 @@ def load_baseline(path: Path, task: str, template: str, timeout) -> dict:
     with baseline_file.open("w") as fh:
         json.dump(stored, fh, indent=2)
     return baseline
+def query_ratio(full_result: dict, baseline_entry: dict,
+                wrong_answer_penalty=0.001, timeout_penalty=0.01) -> tuple[float, str | None]:
+    """The ratio of one query and what went wrong, if anything: "error" for a
+    timeout or solver failure, "wrong" for an answer different from the
+    baseline's, None otherwise. Shared by calculate_candidate_score and the GP,
+    so both score a query the same way."""
+    # an aborted run has neither an answer nor a counter, so it is checked first
+    if full_result.get('timed_out') or full_result.get('error') is not None:
+        return timeout_penalty, "error"
+    # a heuristic only changes the search order, so a different answer is a defect
+    if full_result.get('accepted') != baseline_entry['accepted']:
+        return wrong_answer_penalty, "wrong"
+    # +1 on both sides to avoid division by 0 errors if no backtracks occur
+    return (baseline_entry['backtracks'] + 1) / (full_result.get('backtracks') + 1), None
+
 
 def calculate_candidate_score(queries: list[Query], baseline: dict, heuristic: str,
                               task, template, timeout,
@@ -163,17 +178,11 @@ def calculate_candidate_score(queries: list[Query], baseline: dict, heuristic: s
         backtracks_baseline = baseline[query.name]['backtracks']
         backtracks_query = full_result.get('backtracks')
 
-        # an aborted run has neither an answer nor a counter, so it is checked first
-        if full_result.get('timed_out') or full_result.get('error') is not None:
-            ratios[query.name] = timeout_penalty
-            errors += 1
-        # a heuristic only changes the search order, so a different answer is a defect
-        elif full_result.get('accepted') != baseline[query.name]['accepted']:
-            ratios[query.name] = wrong_answer_penalty
-            wrong_answers += 1
-        else:
-            # +1 on both sides to avoid division by 0 errors if no backtracks occur
-            ratios[query.name] = (backtracks_baseline + 1) / (backtracks_query + 1)
+        ratio, failure = query_ratio(full_result, baseline[query.name],
+                                     wrong_answer_penalty, timeout_penalty)
+        ratios[query.name] = ratio
+        errors += failure == "error"
+        wrong_answers += failure == "wrong"
 
         per_query.append(query_record(query.name, full_result, backtracks_baseline,
                                       ratios[query.name]))

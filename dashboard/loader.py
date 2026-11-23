@@ -28,6 +28,10 @@ PROMPT_NAMES = ("language", "idea_prompt", "formula_min", "formula_repeat",
 MODEL_ROLES = ("idea", "formula", "fidelity", "crossover", "innovation", "analysis")
 LOCAL_TZ = "Europe/Berlin"
 
+# tags the user gives runs in the dashboard, one file for all runs: a tag file
+# inside a run folder would change the run's signature and reload the run
+TAGS_FILE = RESULTS_DIR / "tags.json"
+
 # a running loop writes an event at least this often, except while a candidate
 # is measured (see run_status)
 STALE_AFTER = timedelta(minutes=15)
@@ -45,6 +49,7 @@ class Run:
     baseline: dict | None             # baseline.json of the run, None for old runs
     progress: pd.DataFrame            # progress.jsonl, empty for old runs
     prompts: dict = field(default_factory=dict)
+    seed: dict | None = None          # seed.json: generation 0, tips, known results
     status: str = "unknown"           # running | finished | failed | aborted
     last_activity: datetime | None = None
 
@@ -126,11 +131,14 @@ def error_category(error: str | None) -> str | None:
     return "other"
 
 
-def translation_status(origin: str, formula, attempts: list[dict]) -> str:
+def translation_status(origin: str, formula, attempts: list[dict], kind=None) -> str:
     """How the candidate's formula came about: accepted on the first try,
     accepted after retries, or why it was given up."""
-    if origin == "default":
-        return "default"
+    if origin in ("default", "seed"):
+        return origin
+    if kind in ("refine", "counter"):
+        # neighbours of the base are only parser-checked, never retried
+        return "accepted" if formula is not None else "invalid variant"
     if formula is not None:
         if origin == "crossover" or len(attempts) <= 1:
             return "accepted"
@@ -166,7 +174,11 @@ def _candidate_rows(gen_file: dict) -> tuple[list[dict], list[dict]]:
             "errors": c.get("errors"),
             "duplicate_of": c.get("duplicate_of"),
             "n_attempts": len(attempts),
-            "translation": translation_status(c.get("origin"), c.get("formula"), attempts),
+            "translation": translation_status(c.get("origin"), c.get("formula"), attempts,
+                                              c.get("kind")),
+            "kind": c.get("kind"),
+            "rationale": _clean_text(c.get("rationale")),
+            "known_from": c.get("known_from"),
             "pending": False,
         })
         for i, a in enumerate(attempts):
@@ -186,7 +198,8 @@ def _candidate_rows(gen_file: dict) -> tuple[list[dict], list[dict]]:
 
 
 CANDIDATE_COLUMNS = ["id", "generation", "origin", "parents", "idea", "formula", "score",
-                     "wrong_answers", "errors", "duplicate_of", "n_attempts", "translation", "pending"]
+                     "wrong_answers", "errors", "duplicate_of", "n_attempts", "translation", "kind",
+                     "rationale", "known_from", "pending"]
 ATTEMPT_COLUMNS = ["candidate_id", "generation", "origin", "attempt", "formula", "error",
                    "error_category", "fidelity", "fidelity_reason", "response"]
 
@@ -228,7 +241,8 @@ def _pending_candidates(progress: pd.DataFrame, known: set) -> list[dict]:
         for _, e in progress[progress["event"] == "measure_started"].iterrows():
             origin[e["candidate_id"]] = e.get("origin")
     out = []
-    for _, e in progress[progress["event"].isin(["candidate_measured", "candidate_duplicate"])].iterrows():
+    for _, e in progress[progress["event"].isin(
+            ["candidate_measured", "candidate_duplicate", "candidate_known"])].iterrows():
         cid = e.get("candidate_id")
         if pd.isna(cid) or int(cid) in known:
             continue
@@ -239,7 +253,9 @@ def _pending_candidates(progress: pd.DataFrame, known: set) -> list[dict]:
             "parents": [], "idea": None, "formula": None,
             "score": e.get("score"), "wrong_answers": e.get("wrong_answers"), "errors": e.get("errors"),
             "duplicate_of": None if dup is None or pd.isna(dup) else int(dup),
-            "n_attempts": None, "translation": "in progress", "pending": True,
+            "n_attempts": None, "translation": "in progress", "kind": None, "rationale": None,
+            "known_from": e.get("known_from") if e["event"] == "candidate_known" else None,
+            "pending": True,
         })
         known.add(cid)
     return out
@@ -270,6 +286,7 @@ def load_run(path: Path, loop_running: bool | None = None) -> Run:
                  "fitness": _int_keys(r.get("fitness"))}
                 for r in g.get("crossover_rounds") or []],
             "has_rounds": "crossover_rounds" in g,
+            "counter_test": g.get("counter_test"),
         }
 
     # summary.jsonl fills in candidates whose generation file is missing
@@ -283,7 +300,8 @@ def load_run(path: Path, loop_running: bool | None = None) -> Run:
             "score": s.get("score"), "wrong_answers": s.get("wrong_answers"),
             "errors": s.get("errors"), "duplicate_of": s.get("duplicate_of"),
             "n_attempts": None,
-            "translation": translation_status(s.get("origin"), s.get("formula"), []),
+            "translation": translation_status(s.get("origin"), s.get("formula"), [], s.get("kind")),
+            "kind": s.get("kind"), "rationale": None, "known_from": s.get("known_from"),
             "pending": False,
         })
         known.add(s["id"])
@@ -318,7 +336,7 @@ def load_run(path: Path, loop_running: bool | None = None) -> Run:
     run = Run(name=path.name, path=path, config=config, candidates=candidates,
               attempts=attempts, generations=generations, queries=queries,
               baseline=_read_json(path / "baseline.json"), progress=progress,
-              prompts=prompts)
+              prompts=prompts, seed=_read_json(path / "seed.json"))
     run.status, run.last_activity = run_status(run, loop_running)
     return run
 
@@ -402,6 +420,44 @@ def loop_running_for(paths: list[Path]) -> dict[Path, bool | None]:
 
 
 # --------------------------------------------------------------------------- config
+
+def run_method(config: dict) -> str:
+    """GP for runs of gp_main.py (config method "gp"), LLM for the LLM loop,
+    whose config has no method field."""
+    return "GP" if config.get("method") == "gp" else "LLM"
+
+
+def parse_tags(text) -> list[str]:
+    """Comma-separated text as typed in the dashboard -> tags, in order,
+    without blanks or doubles."""
+    if not isinstance(text, str):
+        return []
+    out = []
+    for t in (t.strip() for t in text.split(",")):
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def load_tags(path: Path = TAGS_FILE) -> dict[str, list[str]]:
+    """Run name -> tags. No file or an unreadable one means no tags."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {name: [str(t) for t in tags] for name, tags in data.items() if isinstance(tags, list)}
+
+
+def save_tags(tags: dict[str, list[str]], path: Path = TAGS_FILE) -> None:
+    """Write the tags; runs without tags are left out. Written to a temporary
+    file first, so a crash never leaves half a file."""
+    clean = {name: list(t) for name, t in sorted(tags.items()) if t}
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(path)
+
 
 def models_label(config: dict) -> str:
     """The models of a run in one string: one name if every role used the same

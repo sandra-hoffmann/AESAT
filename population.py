@@ -29,6 +29,11 @@ class Candidate:
     errors: int | None
     duplicate_of: int | None = None   # id of the earlier candidate with the same
                                       # formula; its results were copied, not measured
+    kind: str | None = None           # variants: "base" (the idea's translation),
+                                      # "refine" or "counter" (neighbours of the base)
+    rationale: str | None = None      # neighbours and hybrids: why this change was proposed
+    known_from: str | None = None     # "<run>/<id>" if the result was taken from a seed's
+                                      # known formulas instead of being measured
 
 
 def formula_key(formula: str) -> str:
@@ -38,6 +43,19 @@ def formula_key(formula: str) -> str:
     for tok in formula.split():
         try:
             tokens.append(repr(float(tok)))
+        except ValueError:
+            tokens.append(tok)
+    return " ".join(tokens)
+
+
+def structure_signature(formula: str) -> str:
+    """The formula with every number replaced by #. Neighbours of a base share
+    its signature, so the history of a structure can be looked up."""
+    tokens = []
+    for tok in formula.split():
+        try:
+            float(tok)
+            tokens.append("#")
         except ValueError:
             tokens.append(tok)
     return " ".join(tokens)
@@ -70,6 +88,8 @@ def summary_line(candidate: Candidate) -> dict:
         "wrong_answers": candidate.wrong_answers,
         "errors": candidate.errors,
         "duplicate_of": candidate.duplicate_of,
+        "kind": candidate.kind,
+        "known_from": candidate.known_from,
     }
 
 
@@ -107,8 +127,9 @@ def fitness(score: float, innovation: float, rng: random.Random) -> float:
 
 
 def prune(population: list[Candidate],
-          fitness_by_id: dict[int, float]) -> list[Candidate]:
-    """Halve the population, keeping the best by pure score whatever q says.
+          fitness_by_id: dict[int, float], size: int | None = None) -> list[Candidate]:
+    """Keep the best by pure score whatever q says, and the rest by fitness:
+    `size` candidates in all, or half of the rest if size is None.
 
     Unmeasured candidates drop out: not measured is not comparable. They are
     already in the log.
@@ -121,5 +142,5 @@ def prune(population: list[Candidate],
     rest = [c for c in measured if c.id != best.id]
     rest.sort(key=lambda c: fitness_by_id.get(c.id, 0.0), reverse=True)
 
-    keep_count = len(rest) // 2
+    keep_count = len(rest) // 2 if size is None else max(0, size - 1)
     return [best] + rest[:keep_count]

@@ -24,9 +24,24 @@ Your analysis is needed for the generation of the next idea. The idea generation
 LLM will receive your analysis as the only information on what was tried so far
 and how it worked.
 
-Task: Compare the proposed heuristic with the best one so far. Say what it did
-differently, whether that helped, and why you think so. Then give one direction
-for the next idea.
+Task: Compare the proposed heuristic, the best variant of this generation's
+idea, with the best one so far. Say what it did differently, whether that
+helped, and why you think so. Then say what the variants of the idea show, and
+state the result of the counter test as given below. Then say what the best
+candidate of the generation shows if it is not the proposed heuristic (it is
+often a crossover of earlier formulas). Then give one direction for the next
+idea.
+
+The variants are neighbours of the idea's base formula. A refine variant changes
+its settings; a counter variant inverts the component that carries the idea, so
+that what the idea prefers comes last. The counter test below has been decided
+from the measurements; do not reinterpret it:
+- supported: the counter changed the search and scored worse; the idea's
+  direction holds.
+- not supported: the counter changed the search and scored at least as well;
+  do not suggest refining that idea further.
+- inconclusive: the counter hardly changed the search; the component had too
+  little weight to be tested, which says nothing about the idea itself.
 
 Do not write a heuristic expression; translating an idea into the solver's
 expression language is another model's task.
@@ -35,7 +50,7 @@ Do not cite studies, benchmarks or results to support your reasoning, and do not
 state a cause as established. Where you explain a difference in performance,
 mark it as a conjecture.
 
-Keep your answer to 5-8 sentences.
+Keep your answer to 6-10 sentences.
 
 BEST SO FAR:
 
@@ -60,3 +75,19 @@ score: {score}
 queries with a different answer than the default: {wrong_answers}
 queries that timed out or errored: {errors}
 translation attempts needed: {attempts}
+
+VARIANTS OF THE IDEA (base and its neighbours):
+
+{variants}
+
+COUNTER TEST: {counter_test}
+
+BEST CANDIDATE OF THIS GENERATION ({generation_best_origin}):
+
+formula:
+{generation_best_formula}
+
+score: {generation_best_score}
+
+why it was proposed:
+{generation_best_rationale}

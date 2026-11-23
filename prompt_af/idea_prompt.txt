@@ -113,6 +113,14 @@ ANALYSIS OF THE LAST CANDIDATE
 
 {analysis}
 
+GUIDANCE FROM EARLIER RUNS
+
+A summary of what earlier runs on this benchmark found. Use it as a starting
+point, not as a rule: a concept that did not work on its own can still help in
+combination with one that did, and such a combination is worth proposing.
+
+{tips}
+
 Task: propose ONE idea for a heuristic that you expect to work well, taking the
 analysis and the list above into account. Write prose only and explain why you
 think it can guide the solver well. Do not write formulas, weights or expression

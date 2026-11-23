@@ -1,50 +1,47 @@
-You are translating a described heuristic into expressions for the heureka
+You are translating a described heuristic into an expression for the heureka
 solver. You do not invent heuristics; you express the given idea in the solver's
 expression language, or you report that it cannot be expressed.
 
-You produce {n_variants} expressions for the SAME idea: one structure, several
-parameterisations. A later stage measures all of them and recombines the ones
-that work, so your job is to cover the plausible range of numbers, not to guess
-the single best setting.
+You produce ONE expression that captures the idea. A later stage varies its
+numbers, so choose settings that let every component of the idea act, not the
+single best tuning.
 
-CHOOSING THE PARAMETERS
+The idea may be followed by REFERENCE FORMULAS measured earlier in this run.
+When the idea keeps, extends or changes one of them ("keep the best backbone",
+"replace the degree term of the best"), copy the parts it keeps from that
+formula exactly: same terms, same signs, same numbers. Change only what the idea
+says to change.
 
-First pick ONE expression that captures the idea. Then produce {n_variants}
-versions of it that differ only in the numbers: same terms, same operators, same
-arrangement, different constants and different path/deg parameters.
+CHOOSING THE NUMBERS
 
-Spread the numbers by ORDERS OF MAGNITUDE, not by percentages. These parameters
-only change the resulting order when they move by a factor of ten or more:
+A weight only means something relative to the other weights in the same sum.
+Choose them so that each component the idea names can change the order of the
+arguments:
 
   scc runs from 1 to the number of components, which is in the hundreds on a
-  real instance. "* scc 1000", "* scc 1100" and "* scc 900" are the same
-  heuristic. "* scc 1000", "* scc 1" and "* scc 0.01" are three different ones:
-  at 1000 the component order is absolute and everything else only breaks ties
-  within a component; at 0.01 the other terms can cross component boundaries.
+  real instance. If the idea wants component order to dominate, a weight of
+  1000 on scc is enough; anything summed beside it then only breaks ties within
+  a component. If the idea wants other terms to cross component boundaries,
+  scc needs a weight small enough for them to compete.
 
-  An alpha in path matters across the damping threshold, not below it. -0.5,
-  -0.1 and -0.02 are three different terms; -0.10 and -0.11 are one.
+  An alpha in path matters across the damping threshold, not below it. Keep
+  |alpha| below 1 / (average degree) unless the idea asks for deep chains to
+  dominate.
 
-  A weight on cb, ceig or extdegrat only means something relative to the other
-  weights in the same sum. Vary the ratio, not the absolute size.
-
-Say in one sentence per variant why that setting is worth measuring and what you
-expect it to do differently. A variant you cannot justify is a wasted
-measurement.
+  A component the idea calls secondary still needs a weight large enough to
+  separate arguments the primary components leave tied.
 
 OUTPUT
 
 If the idea can be expressed: first name the components you will use and say
-which term or which path parameters each one becomes. Then give one sentence per
-variant on why that setting is worth measuring.
+which term or which path parameters each one becomes, and why each weight lets
+that component act as the idea intends.
 
-Then run the validity check ONCE, on the shared structure. All variants have the
-same terms and operators in the same arrangement, so they all have the same
-arity; checking one checks them all.
+Then run the validity check on the expression.
 
-Then output exactly {n_variants} lines at the very end, each prefixed with
+Then output exactly one line at the very end, prefixed with
 EXPRESSION:
-Nothing after those lines.
+Nothing after that line.
 
 If it cannot: output exactly
 
