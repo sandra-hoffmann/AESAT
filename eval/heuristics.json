@@ -1,0 +1,31 @@
+[
+    {
+        "name": "default",
+        "formula": "+ * scc 1000 * -1 * outpath inpath",
+        "heureka_src": "eval/build/baseline",
+        "origin": "heureka default",
+        "train_score": 1.0
+    },
+    {
+        "name": "existing_terms",
+        "formula": "+ * * + 1 * 0.2 ceig + extdegrat * 0.05 scc * -1 path 4 -0.45 0 0 * * 5 path 0 0 3 0.4 * -1 ceig",
+        "heureka_src": "eval/build/baseline",
+        "origin": "run_20261203_190641_aesat-10-d1/#65",
+        "train_score": 30.03
+    },
+    {
+        "name": "code_seeded",
+        "formula": "+ * * + 1 * 0.2 ceig + extdegrat + * 0.05 scc + * 0.03 attspan * 0.03 shield * -1 path 4 -0.45 0 0 * * 3 path 0 0 3 0.45 * -1 ceig",
+        "heureka_src": "eval/build/code_seeded",
+        "origin": "run_20261206_074749_aesat-10-d1_code/#171",
+        "train_score": 36.62
+    },
+    {
+        "name": "code_scratch",
+        "formula": "+ * 1000 scc + / outpath + 1 * -1 inpath + * 10 outdeg + * -30 defdepth * 1 cofork",
+        "heureka_src": "eval/build/code_scratch",
+        "origin": "run_20261207_111330_aesat-10-d1_code/#124",
+        "train_score": 8.69
+    }
+]
+

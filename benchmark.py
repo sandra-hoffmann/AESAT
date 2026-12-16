@@ -15,10 +15,19 @@ from dataclasses import dataclass
 from statistics import mean
 
 import math
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import inf
 from tqdm import tqdm
 
 from measure_solver import run_once
+
+# parallel solver calls when a candidate is measured; each query is its own
+# heureka process, so threads only wait on subprocesses. Shared by the LLM loop
+# and GP, so both measure equally fast.
+WORKERS = 3
+# a measurement stops after more timeouts or errors than this (10 % of a
+# 100-query benchmark); shared by the LLM loop and GP. Seeds are exempt.
+MAX_FAILURES = 30
 
 
 @dataclass
@@ -152,47 +161,90 @@ def query_ratio(full_result: dict, baseline_entry: dict,
     return (baseline_entry['backtracks'] + 1) / (full_result.get('backtracks') + 1), None
 
 
-def calculate_candidate_score(queries: list[Query], baseline: dict, heuristic: str,
-                              task, template, timeout,
-                              wrong_answer_penalty=0.001, timeout_penalty=0.01):
-    """How a heuristic compares to the default one, as a single number.
+@dataclass
+class Measurement:
+    """What measure_candidate found. score is None when the measurement was
+    stopped (stopped names the reason): a stopped candidate has no score, so it
+    can never be selected."""
+    score: float | None
+    wrong_answers: int
+    errors: int
+    per_query: list[dict]       # one record per measured query, hardest first
+    n_queries: int              # queries compared against the baseline
+    stopped: str | None = None  # "failures", or the reason stop_if gave
+
+
+def hardest_first(queries: list[Query], baseline: dict) -> list[Query]:
+    """The queries that have a baseline value, the one the default needed most
+    backtracks on first: a bad formula fails there soonest. The geometric mean
+    does not depend on the order."""
+    return sorted((q for q in queries if q.name in baseline),
+                  key=lambda q: -baseline[q.name]['backtracks'])
+
+
+def measure_candidate(queries: list[Query], baseline: dict, heuristic: str, task, template,
+                      timeout, max_failures: int | None = None, stop_if=None,
+                      wrong_answer_penalty=0.001, timeout_penalty=0.01) -> Measurement:
+    """Measure a heuristic on the queries, the same way for the LLM loop and GP.
+
+    The queries are started hardest first, WORKERS at a time. The measurement
+    stops once more than max_failures queries timed out or failed, or once
+    stop_if (called with the ratios so far, query name -> ratio) returns a
+    reason. Queries not started by then are skipped; running ones finish. A
+    stopped measurement has no score.
 
     Per query the ratio of baseline backtracks to candidate backtracks; above 1
     means fewer backtracks than the default. A run that aborts or answers
-    differently than the baseline gets a fixed bad ratio instead.
-
-    Returns (score, wrong_answers, errors, per_query). per_query holds one record
-    per compared query, for the run's queries.jsonl.
+    differently than the baseline gets a fixed bad ratio instead. The score is
+    the geometric mean of the ratios.
     """
-    wrong_answers = 0
-    errors = 0
-    ratios = {}
-    per_query = []
-
-    for query in tqdm(queries):
-        # queries without a baseline value have nothing to compare against
-        if query.name not in baseline:
-            continue
-
-        full_result = measure_query(query, task, heuristic, template, timeout)
-        backtracks_baseline = baseline[query.name]['backtracks']
-        backtracks_query = full_result.get('backtracks')
-
-        ratio, failure = query_ratio(full_result, baseline[query.name],
-                                     wrong_answer_penalty, timeout_penalty)
-        ratios[query.name] = ratio
-        errors += failure == "error"
-        wrong_answers += failure == "wrong"
-
-        per_query.append(query_record(query.name, full_result, backtracks_baseline,
-                                      ratios[query.name]))
-
-    if not ratios:
+    todo = hardest_first(queries, baseline)
+    if not todo:
         raise ValueError("No query could be compared against the baseline.")
+    ratios, records = {}, {}
+    wrong_answers = errors = 0
+    stopped = None
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        # submitted hardest first, and the pool starts them in that order
+        futures = {pool.submit(measure_query, q, task, heuristic, template, timeout): q
+                   for q in todo}
+        for future in tqdm(as_completed(futures), total=len(todo)):
+            if future.cancelled():
+                continue
+            query = futures[future]
+            result = future.result()
+            entry = baseline[query.name]
+            ratio, failure = query_ratio(result, entry, wrong_answer_penalty, timeout_penalty)
+            ratios[query.name] = ratio
+            errors += failure == "error"
+            wrong_answers += failure == "wrong"
+            records[query.name] = query_record(query.name, result, entry['backtracks'], ratio)
+            if stopped is None:
+                if max_failures is not None and errors > max_failures:
+                    stopped = "failures"
+                elif stop_if is not None:
+                    stopped = stop_if(ratios)
+                if stopped is not None:
+                    # only calls not yet started can be cancelled; running ones finish
+                    for f in futures:
+                        f.cancel()
 
-    # geometric mean
+    per_query = [records[q.name] for q in todo if q.name in records]
+    if stopped is not None:
+        return Measurement(None, wrong_answers, errors, per_query, len(todo), stopped)
     score = math.exp(mean(math.log(r) for r in ratios.values()))
-    return score, wrong_answers, errors, per_query
+    return Measurement(score, wrong_answers, errors, per_query, len(todo))
+
+
+def calculate_candidate_score(queries: list[Query], baseline: dict, heuristic: str,
+                              task, template, timeout,
+                              wrong_answer_penalty=0.001, timeout_penalty=0.01):
+    """measure_candidate without a stop, as (score, wrong_answers, errors,
+    per_query), for callers that need every query measured."""
+    m = measure_candidate(queries, baseline, heuristic, task, template, timeout,
+                          wrong_answer_penalty=wrong_answer_penalty,
+                          timeout_penalty=timeout_penalty)
+    return m.score, m.wrong_answers, m.errors, m.per_query
 
 
 def query_record(name: str, full_result: dict, backtracks_baseline, ratio: float) -> dict:

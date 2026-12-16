@@ -1,11 +1,15 @@
-EXPRESSION LANGUAGE
+indegEXPRESSION LANGUAGE
 
-Prefix notation, tokens separated by single spaces.
+An expression is written in parentheses, the operator first: (op a b ...).
+Every operator and every term with parameters opens its own pair of
+parentheses. Terms without parameters and constants stand alone.
 
-Operators, each taking exactly two operands:
-  +  -  *  /  ^
+Operators:
+  +  *       two or more operands: (+ a b c) is a + b + c,
+             (* a b c) is a * b * c
+  -  /  ^    exactly two operands: (- a b), (/ a b), (^ a b)
 
-Terms without parameters:
+Terms without parameters, written without parentheses:
   scc        order number of the argument's strongly connected component.
              A component that attacks another gets the HIGHER number; all
              arguments of one component share a number. Values run from 1 to
@@ -28,15 +32,16 @@ Terms without parameters:
              LOW for central ones. Always <= 0, and every argument that lies on
              no cycle gets exactly 0.
 
-Terms with parameters. The numbers directly after the name belong to the term
-and are not operands of an operator:
+Terms with parameters, written in parentheses with their numbers:
 
-  deg <in_weight> <out_weight>
+  (deg <in_weight> <out_weight>)
              in_weight * indeg + out_weight * outdeg. Weights may be negative.
 
-  path <in_depth> <in_alpha> <out_depth> <out_alpha>
-             sum over j = 1..in_depth  of in_alpha^j  * (incoming chains of length j)
-           + sum over j = 1..out_depth of out_alpha^j * (outgoing chains of length j)
+  (path <in_depth> <in_alpha> <out_depth> <out_alpha>)
+             sum over j = 1..in_depth  of in_alpha^j  * in_chains_j
+           + sum over j = 1..out_depth of out_alpha^j * out_chains_j
+             where in_chains_j and out_chains_j count the incoming and outgoing
+             attack chains of length j.
 
              A NEGATIVE alpha makes odd distances count negative and even
              distances positive, so attackers lower the value and defenders
@@ -44,85 +49,121 @@ and are not operands of an operator:
 
              |alpha| sets the damping: each level counts |alpha| times as much
              as the one before, before the chain count grows. Keep |alpha| below
-             1 / (average degree) or the deepest level dominates everything.
+             1 divided by the average degree, or the deepest level dominates
+             everything.
 
              To switch a direction off, set its ALPHA to 0. Setting its depth to
              0 is not enough; the length-1 term is applied regardless of depth.
 
+             path always takes exactly FOUR numbers, also when one direction
+             is switched off: (path 4 -0.15 0 0), never (path 4 -0.15 0).
+
              path generalises five of the named terms:
-               indeg   = path 1  1    0 0
-               outdeg  = path 0  0    1 1
-               inpath  = path 3 -0.1  0 0
-               outpath = path 0  0    5 0.25
-               pm      = path 3 -0.1  5 0.25
+               indeg   = (path 1  1    0 0)
+               outdeg  = (path 0  0    1 1)
+               inpath  = (path 3 -0.1  0 0)
+               outpath = (path 0  0    5 0.25)
+               pm      = (path 3 -0.1  5 0.25)
              Use path when a different depth, a different damping, or a sign the
              named terms do not offer is wanted.
 
 Numeric constants are allowed, including negative and fractional ones. A
-constant is a leaf exactly like a term: "* 1000 scc" holds two leaves, the
-constant 1000 and the term scc. A negative constant is ONE token: write
-"* -1 scc", never "* - 1 scc".
+negative constant is ONE token: (* -1 scc), never (* - 1 scc).
 
 To make a component count against an argument, give it a NEGATIVE weight:
-"* -0.01 deg 1 1". Do not reach for a separate -1 factor. "* -1 0.01 deg 1 1"
-is broken - an operator takes exactly two operands, and that form gives one
-three.
+(* -0.01 (deg 1 1)).
 
-BUILDING A WEIGHTED SUM
+NAMES USED IN IDEAS
 
-Almost every idea is a weighted sum of components. Do not derive its shape from
-the arity rule; use the template. Write each component as "* <weight> <term>",
-then join them: a "+" goes in front of every component EXCEPT THE LAST ONE. The
-last component never has a "+" in front of it, so the number of "+" is always
-one less than the number of components.
+Ideas are written by another model that knows the terms under the names below.
+Translate each name into the term given. A name listed here always has a
+matching term, so it is never a reason to report an idea as untranslatable.
 
-  2 components:  + <c1> <c2>
-  3 components:  + <c1> + <c2> <c3>
-  4 components:  + <c1> + <c2> + <c3> <c4>
-  5 components:  + <c1> + <c2> + <c3> + <c4> <c5>
+  Component order                scc
+  Incoming attack pressure       inpath; with another depth or damping:
+                                 (path <depth> <NEGATIVE alpha> 0 0)
+                                 The term is already a penalty: 0 without
+                                 attackers, more negative under more pressure.
+                                 "prefer low pressure", "penalise pressure" and
+                                 "negated pressure" all mean a POSITIVE weight
+                                 on it; a negative weight prefers attacked
+                                 arguments.
+  Outgoing reach                 outpath; with another depth or damping:
+                                 (path 0 0 <depth> <POSITIVE alpha>);
+                                 the outgoing parameters are the LAST two
+  Degree                         indeg, outdeg, or (deg <in_weight> <out_weight>)
+  Neighbourhood quality          extdegrat
+  Betweenness                    cb
+  Inverse structural centrality  ceig
+  Contestedness product          (* outpath inpath), the product of outgoing
+                                 reach and incoming attack pressure; earlier
+                                 runs used it negated: (* -1 outpath inpath)
 
-Four components with weights a, b, c, d then read:
+Other words an idea may use:
 
-  + * a ceig + * b extdegrat + * c scc * d deg 1 1
+  attackers, in-degree               indeg
+  attacked arguments, out-degree     outdeg
+  defenders, attackers of attackers  (- (path 2 1 0 0) indeg):
+                                     attack chains of length 2 ending at the
+                                     argument; a defender reached on two chains
+                                     counts twice
+  own out/in degree ratio            (/ (+ outdeg 1) (+ indeg 1))
+  X per unit of incoming attack      (/ X (+ 1 (* -1 inpath)))
+  pressure                           inpath is never positive, so it is negated
+                                     before 1 is added; (+ 1 inpath) can be 0
+  peripheral, outside any cycle      ceig
+  central, densely connected         (* -1 ceig)
+  one plus X                         (+ 1 X)
 
-Three components, the mistake to avoid:
+Not available, no term measures it: the size of the argument's component, the
+number of arguments in the graph, self-attack, odd or even cycles, membership
+in the grounded or any other extension, the distance to the queried argument,
+anything about the state of the search.
 
-  wrong  + * -10 ceig + * -1.7 scc + * 50 outdeg
-         three components, three "+". The last component got one too. The
-         solver reports "an operand is missing".
-  right  + * -10 ceig + * -1.7 scc * 50 outdeg
+BUILDING AN EXPRESSION
 
-An expression built this way is correct by construction, for any number of
-components. A component that needs no weight is written as the bare term.
+Almost every idea is a weighted sum of components. Write each component on its
+own first, then put them into one sum:
 
-VALIDITY CHECK
+  c1 = (* 1000 scc)
+  c2 = (* extdegrat -1 outpath inpath)
+  c3 = (* 15 indeg)
+  sum: (+ c1 c2 c3)
+     = (+ (* 1000 scc) (* extdegrat -1 outpath inpath) (* 15 indeg))
 
-Scan the expression from RIGHT to LEFT with a stack:
-  - a term or constant: push it
-  - an operator: pop two items, push one result
+A product lists its factors, the weight among them:
 
-At the end the stack must hold exactly ONE item.
-  More than one  -> too few operators. The solver silently ignores the leftover
-                    tokens, so the heuristic measured is not the one written.
-  Stack runs out -> too many operators. The solver reports a missing operand.
+  weight 50 times neighbourhood quality times the negated contestedness product
+    (* 50 extdegrat -1 outpath inpath)
 
-As a cross-check: an expression with L leaves needs exactly L - 1 operators.
-Every numeric constant is a leaf, including every weight. A term with
-parameters is ONE leaf and its parameters are not leaves, so "deg 1 2" is one
-leaf, not three. A weighted sum of k components therefore has 2k - 1 leaves and
-2k - 2 operators, k - 1 of them plus signs.
+A ratio is (/ <numerator> <denominator>) and is weighted like any other
+component. Its denominator must not reach 0, see FURTHER RULES:
 
-Worked examples:
+  outgoing reach per unit of incoming attack pressure, weighted:
+    (* 50 (/ outpath (+ 1 (* -1 inpath))))
 
-  + * scc 1000 * -1 * outpath inpath
-  right to left: inpath, outpath -> *, then -1 -> *, then 1000, scc -> *, then +
-  stack ends with 1 item.  leaves 5, operators 4.   valid
+A modulator, one plus a small weight times a term, multiplies what it
+modulates:
 
-  / + outdeg 1 + indeg 1
-  leaves: outdeg, 1, indeg, 1 = 4;  operators: / + + = 3 = 4 - 1   valid
+  neighbourhood quality, scaled up for peripheral arguments:
+    (* (+ 1 (* 0.3 ceig)) extdegrat)
 
-  + cb * 0.5 deg 1 2
-  leaves: cb, 0.5, "deg 1 2" = 3;  operators: + * = 2 = 3 - 1      valid
+Keep sums and products apart. A summand is added to the whole sum; a factor
+scales only the product it is listed in:
+
+  (+ (* 3 scc) (* 5 outpath))    component order plus weighted reach
+  (* (* 3 scc) (* 5 outpath))    component order times weighted reach
+
+The mistakes seen most often:
+
+  - path got fewer than four numbers: (path 4 -0.15 0) instead of
+    (path 4 -0.15 0 0).
+  - A term with parameters was written without its parentheses:
+    (* 2 path 4 -0.15 0 0) instead of (* 2 (path 4 -0.15 0 0)).
+  - A term without parameters was put in parentheses: (ceig) instead of ceig.
+  - A factor of a product was written as a separate summand, or a summand was
+    multiplied into the product. Write each component out on its own first, as
+    above, and then join them.
 
 FURTHER RULES
 
@@ -131,13 +172,11 @@ FURTHER RULES
   named that no listed term measures, do not approximate it.
 - Report that an idea cannot be translated only when a QUANTITY it names has no
   matching term. Never report it for a structural reason: any number of
-  components can be summed with the template above. If an expression fails the
-  validity check, rebuild it from the template.
-- Run the validity check once, on the finished expression. Do not iterate on the
-  arity arithmetic; if the count comes out wrong, the expression was not built
-  from the template, so build it from the template.
+  components can be summed.
 - Avoid dividing by a term that can be zero. inpath, ceig and the degree terms
-  all reach zero on ordinary graphs; add a constant before dividing.
+  all reach zero on ordinary graphs; add a constant before dividing. inpath and
+  ceig are never positive, so negate them first: (+ 1 (* -1 inpath)), not
+  (+ 1 inpath), which is 0 or negative for any attacked argument.
 - If something is meant to count against an argument, use a negative alpha or a
   negative weight rather than a subtraction of two large terms.
 - The expression language has no access to the state of the search. Every term

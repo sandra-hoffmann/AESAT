@@ -19,23 +19,41 @@ comes from.
 
 HOW TO COMBINE
 
-Two cases.
+The parents usually have different structures: the pool keeps only the best
+formula of each structure, so two parents that differ only in their numbers
+are rare.
 
-If the parents share a structure - the same terms and operators in the same
-arrangement, differing only in their numbers - the hybrid takes each number from
-one parent or the other. Choose per parameter, and do not average: two settings
-that each work can have nothing workable between them, and an average is a value
-neither parent was measured at. This is the common case, because the variants of
-one generation all come from a single idea.
+Take the component that appears to carry each parent's advantage and build one
+expression holding both. There is more than one way to put them together:
 
-If the parents have different structures, merge the terms. Take the component
-that appears to carry each parent's advantage and build an expression holding
-both, with weights that leave each one able to act. A term whose weight is too
-small to change any ordering is not in the expression in any meaningful sense -
-and remember that scc alone spans the number of components, so anything summed
-beside it needs a weight that can compete with that range.
+- as a sum: each component keeps its own weight, chosen so that each can act.
+  A term whose weight is too small to change any ordering is not in the
+  expression in any meaningful sense, and scc alone spans the number of
+  components, so anything summed beside it needs a weight that can compete
+  with that range.
+- as a product: one parent's component scales the other's, so it matters most
+  where the other is large. Use "+ 1 X" as the factor if X can be zero or
+  negative and should only modulate, not cancel or flip, the other component.
+- as a ratio: one component divided by another plus a constant, so that it
+  never divides by zero.
+
+Choose the form that matches what each component does in its parent; a sum is
+not the default.
+
+If two parents do share a structure, the hybrid takes each number from one
+parent or the other. Choose per parameter, and do not average: two settings
+that each work can have nothing workable between them, and an average is a
+value neither parent was measured at.
 
 Run the validity check on every hybrid.
+
+GUIDANCE
+
+What earlier generations of this run found about which components and settings
+work. Every hybrid must follow it: do not build a combination it advises
+against, and prefer the directions it names.
+
+{tips}
 
 OUTPUT
 

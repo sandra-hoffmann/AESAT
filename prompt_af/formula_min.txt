@@ -25,8 +25,8 @@ arguments:
   scc needs a weight small enough for them to compete.
 
   An alpha in path matters across the damping threshold, not below it. Keep
-  |alpha| below 1 / (average degree) unless the idea asks for deep chains to
-  dominate.
+  |alpha| below 1 divided by the average degree unless the idea asks for deep
+  chains to dominate.
 
   A component the idea calls secondary still needs a weight large enough to
   separate arguments the primary components leave tied.
@@ -36,8 +36,6 @@ OUTPUT
 If the idea can be expressed: first name the components you will use and say
 which term or which path parameters each one becomes, and why each weight lets
 that component act as the idea intends.
-
-Then run the validity check on the expression.
 
 Then output exactly one line at the very end, prefixed with
 EXPRESSION:

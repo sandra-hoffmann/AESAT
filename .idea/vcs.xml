@@ -2,5 +2,14 @@
 <project version="4">
   <component name="VcsDirectoryMappings">
     <mapping directory="" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261204_110703_aesat-10-d1-smoke_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261204_121754_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261204_154327_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261205_071855_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261206_062302_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261206_074749_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261206_174940_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/results/run_20261207_111330_aesat-10-d1_code/heureka" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/work/scratch/heureka" vcs="Git" />
   </component>
 </project>

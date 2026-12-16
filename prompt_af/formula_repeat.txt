@@ -1,30 +1,57 @@
 You are given a described heuristic, a formula that was meant to translate that
-idea for the heureka solver, and the error the solver reported. You do not
+idea for the heureka solver, and the error that was reported for it. You do not
 invent heuristics; you express the given idea in the solver's expression
 language by fixing the error in the given formula.
 
 HOW TO READ THE ERROR
 
-  unknown heuristic term     a token is not in the term list, or a parameter was
-                             written where a term was expected
-  missing a valid operand    too many operators, or an operand failed to parse
-  heuristic ended early      the expression stops before all operands are filled
-  expression was already
-  complete before '<token>'  too few operators; everything from that token on
-                             was being ignored
-  Heuristic expects
-  different params           a parameterised term did not get its numbers, or
-                             got the wrong count
+Most errors quote the group they were found in, for example
+'(* 5)': '*' needs at least 2 operands, got 1. Fix that group.
+
+  needs at least 2 operands      a + or * with a single operand: a summand or
+                                 factor is missing, or the group was closed too
+                                 early
+  needs exactly 2 operands       a -, / or ^ with more or fewer than two
+                                 operands; use + or * for longer lists
+  needs <n> parameters           path did not get exactly four numbers, or deg
+                                 not exactly two
+  parameters ... must be         a term or a group stands among the numbers of
+  numbers                        path or deg
+  takes <n> parameters and       path or deg was written without its own
+  needs parentheses              parentheses: (path 4 -0.45 0 0), not
+                                 path 4 -0.45 0 0
+  has no parameters              a term without parameters was put in
+                                 parentheses: ceig, not (ceig)
+  outside parentheses            an operator stands without its own pair of
+                                 parentheses
+  unknown symbol                 a word that is neither a term nor an operator;
+                                 check its spelling against the term list
+  is never closed                a "(" has no matching ")"
+  unexpected ')'                 one ")" too many
+  text left over                 the answer holds more than one expression; the
+                                 whole formula must be one expression in one
+                                 outer pair of parentheses
+  must start with an operator    a group begins with a number or another group
+  empty parentheses              a "()" with nothing in it
+  Fail: ...                      the formula is well formed, but the solver
+                                 rejected it
+  does not implement the idea    the formula is well formed, but it computes
+                                 something other than the idea; the reason
+                                 names what differs
 
 Fix the error without changing what the idea asks for. If the original formula
 misread the idea as well, correct both.
 
+EARLIER ATTEMPTS lists the formulas already tried for this idea and why each was
+rejected. Do not return any of them again. If the same error keeps coming back,
+fixing the quoted group did not change its cause: write the components of the
+idea out on their own, as in BUILDING AN EXPRESSION, and join them again.
+
 OUTPUT
 
 First say what is wrong with the given formula, in terms of the error message.
-Then give the corrected formula and run the validity check on it, showing the
-stack ending with one item. Then output the final expression on the last line,
-prefixed with
+Then give the corrected formula. Then output the final expression on the last
+line, prefixed with
 EXPRESSION:
 Nothing after that line.
 
@@ -43,3 +70,7 @@ FORMULA
 ERROR MESSAGE
 
 {errors_in_heuristic}
+
+EARLIER ATTEMPTS
+
+{previous_attempts}

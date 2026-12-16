@@ -4,8 +4,9 @@ Genetic programming baseline for the AESAT loop: the same benchmark, score,
 baseline, seed and run folder as heureka_optimization_main.py, but the
 formulas come from tree GP instead of LLM calls.
 
-Asynchronous steady-state GP with one measurement at a time (as the LLM loop),
-until a deadline:
+Asynchronous steady-state GP with one candidate measured at a time, its queries
+WORKERS at a time (benchmark.measure_candidate, as the LLM loop), until a
+deadline:
 - generation 0: the default formula, the seed's formulas, then random trees
   (ramped half-and-half) until POPULATION_SIZE individuals with distinct
   branching orders exist, or INIT_SHARE of the run is over. Random formulas
@@ -14,8 +15,9 @@ until a deadline:
 - then one child at a time (gp_operators.make_child). A child whose formula or
   order was seen before is not measured (order_cache), an invalid one neither;
   a measurement stops early once the child cannot beat the population's worst,
-  or after more than MAX_FAILURES timeouts or errors; the queries are measured
-  hardest first (by the baseline's backtracks), so a bad formula fails early;
+  or after more than MAX_FAILURES timeouts or errors (shared with the LLM
+  loop); the queries are measured hardest first (by the baseline's
+  backtracks), so a bad formula fails early;
   a fully measured child replaces the worst if it is better;
 - every POPULATION_SIZE measurements count as one generation for the dashboard;
 - after STAGNATION measurements without a new best, or REPEAT_LIMIT children in
@@ -41,7 +43,8 @@ import random
 import time
 from pathlib import Path
 
-from benchmark import load_baseline, load_queries, measure_query, query_ratio, query_record
+from benchmark import (MAX_FAILURES, WORKERS, hardest_first, load_baseline, load_queries,
+                       measure_candidate)
 from gp_operators import MAX_DEPTH, MAX_SIZE, RATES, make_child
 from gp_tree import (CONST_LOG10, DEG_WEIGHT, EXPONENTS, PATH_ALPHA, PATH_DEPTH, Node, parse,
                      random_tree, size, to_prefix)
@@ -62,9 +65,7 @@ STAGNATION = 3 * POPULATION_SIZE    # measurements without a new best before imm
 IMMIGRANT_SHARE = 0.1
 REPEAT_LIMIT = 500          # children in a row that only repeat known formulas: immigrants
 CAPPING = True              # stop a measurement once the child cannot beat the worst
-MAX_FAILURES = 3            # more timeouts or errors than this stop a measurement (not for seeds)
 RNG_SEED = 42
-WORKERS = 1                 # measurements at a time; the LLM loop measures one at a time
 
 _active_log = None
 
@@ -77,8 +78,7 @@ class GP:
         self.run_dir = run_dir
         # hardest first: a bad formula fails there soonest. The geometric mean does
         # not depend on the order, so the score is the same as in the LLM loop.
-        self.queries = sorted((q for q in queries if q.name in baseline),
-                              key=lambda q: -baseline[q.name]["backtracks"])
+        self.queries = hardest_first(queries, baseline)
         self.baseline = baseline
         self.rng = rng
         self.log = log
@@ -173,44 +173,40 @@ class GP:
             self.log.event("candidate_duplicate", candidate_id=c.id, duplicate_of=original.id)
 
     def measure(self, c: Candidate, order: str, cap: bool, max_failures: int | None = MAX_FAILURES) -> bool:
-        """Measure `c` query by query, as calculate_candidate_score does. With
-        `cap`, stop as soon as even the best ratio reached so far on every
-        remaining query could not lift it above the population's worst; with
-        `max_failures`, after more timeouts or errors than that.
+        """Measure `c` with benchmark.measure_candidate, as the LLM loop does.
+        With `cap`, stop as soon as even the best ratio reached so far on every
+        query not yet measured could not lift it above the population's worst;
+        with `max_failures`, after more timeouts or errors than that.
         Returns True if `c` was measured fully."""
         if not self.capping:
             max_failures = None
         worst = self.worst() if cap and self.capping else None
-        threshold = None if worst is None else len(self.queries) * math.log(worst.score)
+        stop_if = None
+        if worst is not None:
+            threshold = len(self.queries) * math.log(worst.score)
+
+            def stop_if(ratios: dict[str, float]) -> str | None:
+                # queries still running count with their best ratio so far
+                bound = (sum(math.log(r) for r in ratios.values())
+                         + sum(math.log(self.best_ratio[q.name]) for q in self.queries
+                               if q.name not in ratios))
+                return "bound" if bound < threshold else None
         self.log.event("measure_started", candidate_id=c.id, origin=c.origin)
         start = time.perf_counter()
-        logsum, wrong, errors, per_query = 0.0, 0, 0, []
-        for i, query in enumerate(self.queries):
-            result = measure_query(query, TASK, c.formula, SOLVER_CMD, TIMEOUT)
-            entry = self.baseline[query.name]
-            ratio, failure = query_ratio(result, entry)
-            errors += failure == "error"
-            wrong += failure == "wrong"
-            logsum += math.log(ratio)
-            per_query.append(query_record(query.name, result, entry["backtracks"], ratio))
-            reason = None
-            if max_failures is not None and errors > max_failures:
-                reason = "failures"
-            elif threshold is not None:
-                bound = logsum + sum(math.log(self.best_ratio[q.name]) for q in self.queries[i + 1:])
-                if bound < threshold:
-                    reason = "bound"
-            if reason is not None:
-                self.capped_orders[order] = c.id
-                self.log.event("candidate_capped", candidate_id=c.id, reason=reason,
-                               seconds=round(time.perf_counter() - start, 3),
-                               n_measured=i + 1, n_queries=len(self.queries), errors=errors,
-                               worst_id=worst.id if worst else None,
-                               worst_score=worst.score if worst else None)
-                print(f"  [{c.id}] {c.kind or c.origin}: capped ({reason}) after {i + 1} queries  {c.formula}")
-                self.since_best += 1        # a stopped child is no progress either
-                return False
-        c.score = math.exp(logsum / len(self.queries))
+        m = measure_candidate(self.queries, self.baseline, c.formula, TASK, SOLVER_CMD, TIMEOUT,
+                              max_failures=max_failures, stop_if=stop_if)
+        wrong, errors, per_query = m.wrong_answers, m.errors, m.per_query
+        if m.stopped is not None:
+            self.capped_orders[order] = c.id
+            self.log.event("candidate_capped", candidate_id=c.id, reason=m.stopped,
+                           seconds=round(time.perf_counter() - start, 3),
+                           n_measured=len(per_query), n_queries=m.n_queries, errors=errors,
+                           worst_id=worst.id if worst else None,
+                           worst_score=worst.score if worst else None)
+            print(f"  [{c.id}] {c.kind or c.origin}: capped ({m.stopped}) after {len(per_query)} queries  {c.formula}")
+            self.since_best += 1        # a stopped child is no progress either
+            return False
+        c.score = m.score
         c.wrong_answers, c.errors = wrong, errors
         with (self.run_dir / "queries.jsonl").open("a") as fh:
             for record in per_query:
@@ -295,7 +291,7 @@ class GP:
 
     def finish_generation(self) -> None:
         """Write the generation's candidates and population for the dashboard."""
-        write_generation(self.run_dir, self.generation, None, self.epoch, None)
+        write_generation(self.run_dir, self.generation, [], self.epoch, None)
         scores = [c.score for c, _ in self.population.values()]
         self.log.event("generation_finished", n_candidates=len(self.epoch), n_repeats=self.repeats,
                        best_score=max(scores) if scores else None,

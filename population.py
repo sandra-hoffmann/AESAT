@@ -12,6 +12,8 @@ Author: Sandra Hoffmann
 import random
 from dataclasses import dataclass, asdict
 
+from gp_tree import show
+
 DEFAULT_INNOVATION = 10.0   # scale is 0-20; an unscored candidate gets the middle
 
 
@@ -117,7 +119,8 @@ def format_tried(candidates: list[Candidate],
     chosen.update({c.formula: c for c in recent})
 
     lines = sorted(chosen.values(), key=lambda c: -c.score)
-    return "\n".join(f"{c.formula}  ->  {c.score:.4f}" for c in lines)
+    # the stored prefix formula as the S-expression the models read and write
+    return "\n".join(f"{show(c.formula)}  ->  {c.score:.4f}" for c in lines)
 
 
 def fitness(score: float, innovation: float, rng: random.Random) -> float:

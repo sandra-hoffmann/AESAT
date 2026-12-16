@@ -3,5 +3,5 @@
   <component name="Black">
     <option name="sdkName" value="Docker Compose (lab)" />
   </component>
-  <component name="ProjectRootManager" version="2" project-jdk-name="Docker Compose (lab)" project-jdk-type="Python SDK" />
+  <component name="ProjectRootManager" version="2" project-jdk-name="Docker Compose (dev)" project-jdk-type="Python SDK" />
 </project>
